@@ -959,9 +959,9 @@ function noise(x,y,z,t,fluid){
 
 canvas.addEventListener('contextmenu',e=>{if(drawnLights.enabled)e.preventDefault();});
 const DRAWN_GROUP_ARCS=false;
-// Silent decision zone of approximately 2 cm. Gestures have no lamp identity
-// until pointer release; before release, only a low, neutral material fold is previewed.
-const DRAWN_DECISION_DISTANCE=76;
+// A 1 cm orientation threshold: the initial trajectory identifies the intended
+// command, while no light is ever actuated before the finger is released.
+const DRAWN_DECISION_DISTANCE=38;
 const DRAWN_PREVIEW_START=24; // the neutral fold may emerge before we can identify a lamp
 const DRAWN_PREVIEW_MIN_LEG=14;
 // Independent drawn commands; group arcs are retained but paused. Coordinates belong to the drawing, never to the grid.
@@ -1018,6 +1018,39 @@ function drawnStrokeLength(points){
  let sum=0;
  for(let i=1;i<points.length;i++)sum+=Math.hypot((points[i].x-points[i-1].x)*w,(points[i].y-points[i-1].y)*h);
  return sum;
+}
+// Lock the direction from the FIRST centimetre of travel, not the last
+// segment: subsequent turns never change the predicted command.
+const DRAWN_DIRECTIONS=['right','up-right','up','up-left','left','down-left','down','down-right'];
+function learnDrawnInitialDirection(stroke){
+ if(stroke.initialDirection||stroke.points.length<2)return stroke.initialDirection||null;
+ let travelled=0;
+ const pts=stroke.points,origin=pts[0];
+ for(let i=1;i<pts.length;i++){
+  const prev=pts[i-1],next=pts[i],
+   dx=(next.x-prev.x)*w,dy=(next.y-prev.y)*h,segment=Math.hypot(dx,dy);
+  if(travelled+segment<DRAWN_DECISION_DISTANCE){travelled+=segment;continue;}
+  const t=clamp((DRAWN_DECISION_DISTANCE-travelled)/Math.max(.001,segment),0,1);
+  const x=(prev.x+(next.x-prev.x)*t-origin.x)*w;
+  const y=(prev.y+(next.y-prev.y)*t-origin.y)*h;
+  // A shaky first centimetre is not enough to lock an accidental heading.
+  if(Math.hypot(x,y)<DRAWN_DECISION_DISTANCE*.75)return null;
+  const angle=(Math.atan2(-y,x)*180/Math.PI+360)%360;
+  const sector=Math.round(angle/45)%8;
+  stroke.initialDirection=DRAWN_DIRECTIONS[sector];
+  stroke.predictedLamp=stroke.initialDirection==='right'?1:stroke.initialDirection==='left'?3:null;
+  return stroke.initialDirection;
+ }
+ return null;
+}
+// For now the user has assigned just two directions.
+// Left is reserved for the orthogonal angle, so a plain left-going line
+// cannot accidentally activate the horizontal lamp.
+function classifyDirectionalDrawnStroke(stroke){
+ const original=classifyDrawnStroke(stroke.points);
+ if(stroke.initialDirection==='right')return original===1?1:null;
+ if(stroke.initialDirection==='left')return original===3?3:null;
+ return original; // other six orientations are still free / legacy
 }
 function drawnProvisionalFold(stroke){
  const points=stroke.points;
@@ -1143,8 +1176,10 @@ function moveDrawnLight(e){
  if(!drawnLights.enabled||!drawnLights.points.has(e.pointerId))return false;e.preventDefault();e.stopImmediatePropagation();const p=drawnLights.points.get(e.pointerId);p.x=e.clientX;p.y=e.clientY;if(drawnLights.holdAdjust&&Math.hypot(e.clientX-drawnLights.holdAdjust.x,e.clientY-drawnLights.holdAdjust.y)>10)drawnLights.holdAdjust=null;const held=drawnLights.held;if(held){if(Math.hypot(e.clientX-held.x,e.clientY-held.y)>12){drawnLights.held=null;drawnLights.draft=null;}else{const force=Number(e.pressure)||0;if(e.pointerType==='pen'||(force>0&&force!==.5&&force!==1&&Math.abs(force-held.initial)>.04))held.variable=true;held.pressure=force;if(held.active){updateHeldLamp();return true;}}}
  if(drawnLights.multi){if(drawnLights.groupGesture){const g=drawnLights.groupGesture,anchor=drawnLights.points.get(g.anchorId),mobile=drawnLights.points.get(g.mobileId);if(!anchor||!mobile||Math.hypot(anchor.x-anchor.startX,anchor.y-anchor.startY)>12)g.invalid=true;if(mobile){g.dx=mobile.x-g.startX;g.dy=mobile.y-g.startY;}return true;}updateDrawnPinch();return true;}
  const stroke=drawnLights.stroke;if(!stroke||stroke.id!==e.pointerId)return true;const previous=stroke.points[stroke.points.length-1];if(Math.hypot(e.clientX-previous.x*w,e.clientY-previous.y*h)<2)return true;
- stroke.points.push({x:clamp(e.clientX/w,0,1),y:clamp(e.clientY/h,0,1),t:drawnLights.time});if(stroke.points.length>256)stroke.points=stroke.points.filter((_,i)=>i%2===0||i===stroke.points.length-1);
- // Never switch lamp identity mid-gesture: a horizontal leg might still become an angle.
+ stroke.points.push({x:clamp(e.clientX/w,0,1),y:clamp(e.clientY/h,0,1),t:drawnLights.time});
+ learnDrawnInitialDirection(stroke);
+ if(stroke.points.length>256)stroke.points=stroke.points.filter((_,i)=>i%2===0||i===stroke.points.length-1);
+ // Only a fold is previewed: no lamp is actually toggled until release.
   // The provisional fold displays the first leg of a V continuously, without switching anything on.
   drawnLights.draft=drawnProvisionalFold(stroke);
   return true;
@@ -1154,7 +1189,7 @@ function finishDrawnLight(e){
  if(e.type!=='pointerup'){cancelDrawnGesture();return true;}
  if(drawnLights.groupGesture){const g=drawnLights.groupGesture;if(e.pointerId===g.mobileId){g.dx=e.clientX-g.startX;g.dy=e.clientY-g.startY;const ax=Math.abs(g.dx),ay=Math.abs(g.dy);if(!g.invalid&&ay>35&&ay>ax*1.25){activateDeckRoom(g.startY<h/2?'upper':'lower',g.dy<0);}}drawnLights.points.delete(e.pointerId);if(!drawnLights.points.size)cancelDrawnGesture();return true;}
  updateHeldLamp();if(drawnLights.holdAdjust&&drawnGestureNow()-(drawnLights.holdAdjust.wallStart??drawnLights.holdAdjust.start)>.4){saveDrawnLights();cancelDrawnGesture();return true;}if(drawnLights.held?.active){if(drawnLights.draft?.id===6&&!drawnLights.lamps[6])drawnLights.lamps[6]=drawnLights.draft;selectDrawnLight(6);drawnLights.lastTap=null;saveDrawnLights();cancelDrawnGesture();return true;}
- if(!drawnLights.multi&&drawnLights.stroke){moveDrawnLight(e);const stroke=drawnLights.stroke,group=classifyGroupArc(stroke.points);if(group){const aid=group==='upper'?7:8;if(!drawnLights.lamps[aid])drawnLights.lamps[aid]=makeDrawnLamp(aid,stroke.points,.72);setDrawnGroupLevel(group,drawnLights.lamps[aid].level);selectDrawnLight(aid);cancelDrawnGesture();return true;}const id=drawnStrokeLength(stroke.points)>=DRAWN_DECISION_DISTANCE?classifyDrawnStroke(stroke.points):null;if(id!==null){if(!drawnLights.lamps[id]||drawnLights.lamps[id].level===0){const created=makeDrawnLamp(id,stroke.points,.72);if(drawnLights.draft?.pending)created.displayLevel=Math.min(.24,created.level);drawnLights.lamps[id]=created;}if(stroke.holdLevel)drawnLights.lamps[id].level=drawnLights.lamps[id].lastLevel=stroke.holdLevel;selectDrawnLight(id);drawnLights.lastTap=null;saveDrawnLights();}
+ if(!drawnLights.multi&&drawnLights.stroke){moveDrawnLight(e);const stroke=drawnLights.stroke,group=classifyGroupArc(stroke.points);if(group){const aid=group==='upper'?7:8;if(!drawnLights.lamps[aid])drawnLights.lamps[aid]=makeDrawnLamp(aid,stroke.points,.72);setDrawnGroupLevel(group,drawnLights.lamps[aid].level);selectDrawnLight(aid);cancelDrawnGesture();return true;}learnDrawnInitialDirection(stroke);const id=drawnStrokeLength(stroke.points)>=DRAWN_DECISION_DISTANCE?classifyDirectionalDrawnStroke(stroke):null;if(id!==null){if(!drawnLights.lamps[id]||drawnLights.lamps[id].level===0){const created=makeDrawnLamp(id,stroke.points,.72);if(drawnLights.draft?.pending)created.displayLevel=Math.min(.24,created.level);drawnLights.lamps[id]=created;}if(stroke.holdLevel)drawnLights.lamps[id].level=drawnLights.lamps[id].lastLevel=stroke.holdLevel;selectDrawnLight(id);drawnLights.lastTap=null;saveDrawnLights();}
   else if(Math.hypot(e.clientX-p.startX,e.clientY-p.startY)<12)handleDrawnTap(e.clientX,e.clientY);
  }
 
