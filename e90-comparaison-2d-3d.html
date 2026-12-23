@@ -42,7 +42,7 @@ button[aria-pressed=true]{background:#dfb98b45;border-color:#efcaa5}
 (function(){
 const frame=document.getElementById('frames'),pane2d=document.getElementById('pane2d'),pane3d=document.getElementById('pane3d');
 const buttons={two:document.getElementById('tab2d'),three:document.getElementById('tab3d'),split:document.getElementById('sideBySide')};
-let mode=innerWidth<=850?'3d':'split';
+let mode='2d'; // The 2D membrane is the reference; 3D remains accessible only for comparison.
 function update(){
  const split=mode==='split'&&innerWidth>850;
  frame.classList.toggle('tabbed',!split);
