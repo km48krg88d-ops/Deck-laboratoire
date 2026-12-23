@@ -49,7 +49,7 @@
         const item=DEVICES.find(x=>x.id===id);
         if(brightness!==undefined&&item.type!=="light")throw Error("Pas de variateur sur une prise");
         if(on!==undefined)current[id].on=on;
-        if(brightness!==undefined){current[id].brightness=clamp(brightness);current[id].on=true}
+        if(brightness!==undefined){current[id].brightness=clamp(brightness);if(on===undefined)current[id].on=true}
         try{localStorage.setItem(KEY,JSON.stringify(current))}catch(_){}
         return structuredCopy(current);
       }
