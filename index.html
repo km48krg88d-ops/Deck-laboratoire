@@ -127,7 +127,9 @@ html.deck-compare-iframe #e90AtelierLink,html.deck-compare-iframe #e90CompareLin
       <input id="deckBisResistance" type="range" min="0" max="100" value="100" step="1">
       <label for="deckBisBlend">Fondu des ombres <output id="deckBisBlendValue">70 %</output></label>
       <input id="deckBisBlend" type="range" min="0" max="100" value="70" step="1">
-      <p>Relief continu, sans anneau dessiné : la lumière suit la pente et disparaît dans la toile.</p>
+      <label for="deckBisStrength">Présence lumineuse <output id="deckBisStrengthValue">150 %</output></label>
+      <input id="deckBisStrength" type="range" min="40" max="200" value="150" step="5">
+      <p>Relief continu : les pentes deviennent plus lisibles, sans remplir le disque ni perdre la couleur du fond.</p>
       <div id="deckBisStatus" role="status">Variante originale</div>
     </div>
   </details>
@@ -3050,7 +3052,7 @@ window.__deckBisHost={
 };
 })();
 </script>
-<script src="./deck-lamp-bis.js?v=5"></script>
+<script src="./deck-lamp-bis.js?v=6"></script>
 <div id="deckGroupFeedback" role="status" aria-live="polite"></div>
 </body>
 </html>
