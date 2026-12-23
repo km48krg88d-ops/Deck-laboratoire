@@ -971,8 +971,14 @@ function drawnCorner(points){const a=points[0],b=points[points.length-1];let bes
 function drawnChevron(points){if(points.length<3)return null;const a=points[0],b=points.at(-1);let k=0;for(let i=1;i<points.length;i++)if(points[i].y<points[k].y)k=i;if(k===0||k===points.length-1)return null;const c=points[k],ax=(a.x-c.x)*w,ay=(a.y-c.y)*h,bx=(b.x-c.x)*w,by=(b.y-c.y)*h;if(ax*bx>=0||Math.min(Math.abs(ax),Math.abs(bx),ay,by)<10||Math.abs(ay-by)>Math.max(ay,by)*.4)return null;const la=Math.hypot(ax,ay),lb=Math.hypot(bx,by),cos=(ax*bx+ay*by)/(la*lb);if(Math.abs(cos)>.45)return null;let error=0;for(let i=0;i<points.length;i++){const e=i<=k?a:b,dx=(e.x-c.x)*w,dy=(e.y-c.y)*h,x=(points[i].x-c.x)*w,y=(points[i].y-c.y)*h,t=clamp((x*dx+y*dy)/(dx*dx+dy*dy),0,1);error=Math.max(error,Math.hypot(x-t*dx,y-t*dy));}return error<Math.max(12,Math.min(la,lb)*.16)?c:null;}
 // Drawing span sets the initial level; subsequent intensity changes preserve geometry.
 function fitDrawnSymbol(lamp,requested=null,anchorStart=false){if(lamp.id===3||lamp.id===4||lamp.id===5||lamp.id>=6){lamp.level=clamp(requested??lamp.level,.1,1);return lamp;}const xs=lamp.points.map(p=>p.x*w),ys=lamp.points.map(p=>p.y*h),cx=(Math.min(...xs)+Math.max(...xs))/2,cy=(Math.min(...ys)+Math.max(...ys))/2,bw=Math.max(...xs)-Math.min(...xs),bh=Math.max(...ys)-Math.min(...ys),span=lamp.id===0?bh:lamp.id===1?bw:Math.max(bw,bh),maximum=w*.5,level=clamp(requested??span/maximum,.1,1),target=maximum*level,ratio=target/Math.max(.001,span),a=lamp.points[0],ax=anchorStart&&lamp.id<2?a.x*w:cx,ay=anchorStart&&lamp.id<2?a.y*h:cy;lamp.points=lamp.points.map(p=>({...p,x:(ax+(p.x*w-ax)*ratio)/w,y:(ay+(p.y*h-ay)*ratio)/h}));lamp.level=level;lamp.lastLevel=level;lamp.metrics=null;return lamp;}
-function makeDrawnLamp(id,points,level=.72,frozenChevronVertex=null){
- let shape;
+function makeDrawnLamp(id,points,level=.72,frozenChevronVertex=null,confirmedPreview=null){
+ // If the preview was drawn using the canonical geometry of this very gesture,
+ // hand off that exact geometry to the confirmed lamp: no last-frame jump.
+ const previewFits=confirmedPreview?.pending&&confirmedPreview.id===id&&
+   ((id===0||id===1)&&confirmedPreview.points.length===2||
+    (id===3||id===5)&&confirmedPreview.points.length===3);
+ let shape=previewFits?confirmedPreview.points.map(p=>({...p})):null;
+ if(!previewFits){
  if(id>=7){
   const xs=points.map(p=>p.x*w),ys=points.map(p=>p.y*h),
     left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys),
@@ -1000,6 +1006,7 @@ function makeDrawnLamp(id,points,level=.72,frozenChevronVertex=null){
   // Previously it followed the moving average of the stroke and made the line slide.
   const axis=id===0?'x':'y',origin=points[0][axis];
   shape=points.map(p=>({...p,[axis]:origin}));
+ }
  }
  const lamp={id,points:shape,level,displayLevel:level,lastLevel:level||.72,metrics:null};
  if(id===0||id===1){
@@ -1251,7 +1258,10 @@ function finishDrawnLight(e){
  if(e.type!=='pointerup'){cancelDrawnGesture();return true;}
  if(drawnLights.groupGesture){const g=drawnLights.groupGesture;if(e.pointerId===g.mobileId){g.dx=e.clientX-g.startX;g.dy=e.clientY-g.startY;const ax=Math.abs(g.dx),ay=Math.abs(g.dy);if(!g.invalid&&ay>35&&ay>ax*1.25){activateDeckRoom(g.startY<h/2?'upper':'lower',g.dy<0);}}drawnLights.points.delete(e.pointerId);if(!drawnLights.points.size)cancelDrawnGesture();return true;}
  updateHeldLamp();if(drawnLights.holdAdjust&&drawnGestureNow()-(drawnLights.holdAdjust.wallStart??drawnLights.holdAdjust.start)>.4){saveDrawnLights();cancelDrawnGesture();return true;}if(drawnLights.held?.active){if(drawnLights.draft?.id===6&&!drawnLights.lamps[6])drawnLights.lamps[6]=drawnLights.draft;selectDrawnLight(6);drawnLights.lastTap=null;saveDrawnLights();cancelDrawnGesture();return true;}
- if(!drawnLights.multi&&drawnLights.stroke){moveDrawnLight(e);const stroke=drawnLights.stroke,group=classifyGroupArc(stroke.points);if(group){const aid=group==='upper'?7:8;if(!drawnLights.lamps[aid])drawnLights.lamps[aid]=makeDrawnLamp(aid,stroke.points,.72);setDrawnGroupLevel(group,drawnLights.lamps[aid].level);selectDrawnLight(aid);cancelDrawnGesture();return true;}learnDrawnInitialDirection(stroke);const id=drawnStrokeLength(stroke.points)>=DRAWN_DECISION_DISTANCE?classifyDirectionalDrawnStroke(stroke):null;if(id!==null){if(!drawnLights.lamps[id]||drawnLights.lamps[id].level===0){const created=makeDrawnLamp(id,stroke.points,.72,id===5?stroke.previewCorner:null);if(drawnLights.draft?.pending)created.displayLevel=Math.min(.24,created.level);drawnLights.lamps[id]=created;}if(stroke.holdLevel)drawnLights.lamps[id].level=drawnLights.lamps[id].lastLevel=stroke.holdLevel;selectDrawnLight(id);drawnLights.lastTap=null;saveDrawnLights();}
+ if(!drawnLights.multi&&drawnLights.stroke){moveDrawnLight(e);const stroke=drawnLights.stroke,group=classifyGroupArc(stroke.points);if(group){const aid=group==='upper'?7:8;if(!drawnLights.lamps[aid])drawnLights.lamps[aid]=makeDrawnLamp(aid,stroke.points,.72);setDrawnGroupLevel(group,drawnLights.lamps[aid].level);selectDrawnLight(aid);cancelDrawnGesture();return true;}learnDrawnInitialDirection(stroke);const id=drawnStrokeLength(stroke.points)>=DRAWN_DECISION_DISTANCE?classifyDirectionalDrawnStroke(stroke):null;if(id!==null){if(!drawnLights.lamps[id]||drawnLights.lamps[id].level===0){const preview=drawnLights.draft?.pending&&drawnLights.draft.id===id?drawnLights.draft:null;
+    const created=makeDrawnLamp(id,stroke.points,.72,id===5?stroke.previewCorner:null,preview);
+    if(preview)created.displayLevel=clamp(preview.displayLevel,0,created.level);
+    drawnLights.lamps[id]=created;}if(stroke.holdLevel)drawnLights.lamps[id].level=drawnLights.lamps[id].lastLevel=stroke.holdLevel;selectDrawnLight(id);drawnLights.lastTap=null;saveDrawnLights();}
   else if(Math.hypot(e.clientX-p.startX,e.clientY-p.startY)<12)handleDrawnTap(e.clientX,e.clientY);
  }
 
