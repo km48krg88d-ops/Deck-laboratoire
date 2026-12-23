@@ -981,15 +981,15 @@ function makeDrawnLamp(id,points,level=.72){
  }else if(id===6){
   shape=points.map(p=>({...p}));
  }else if(id===5){
-  // The actual fingertip route defines the V: never recenter/rebuild it symmetrically.
-  const peak=drawnChevron(points)||points.reduce((best,p)=>p.y<best.y?p:best,points[0]);
-  shape=[{...points[0]},{...peak},{...points.at(-1)}];
+  // The peak is projected onto the 45-degree diagonal from the true starting point.
+  // Both legs are therefore at +/-45 degrees and form exactly 90 degrees.
+  shape=drawnCanonicalChevron(points);
  }else if(id===4){
   shape=[{...points[0]},{...points[0]}];
  }else if(id===3){
-  // Keep the real turning point, instead of an intersection that moves with the fingertip.
-  const corner=drawnCorner(points)?.corner||{x:points[0].x,y:points.at(-1).y,t:points[0].t};
-  shape=[{...points[0]},{...corner},{...points.at(-1)}];
+  // Keep the vertex at the finger's actual turning point, but lock the two
+  // arms to the horizontal and vertical axes instead of drawing skewed arms.
+  shape=drawnCanonicalRightAngle(points);
  }else if(id===2){
   const xs=points.map(p=>p.x*w),ys=points.map(p=>p.y*h),cx=(Math.min(...xs)+Math.max(...xs))/2,
     cy=(Math.min(...ys)+Math.max(...ys))/2,r=(Math.max(...xs)-Math.min(...xs)+Math.max(...ys)-Math.min(...ys))/4,
@@ -1052,9 +1052,42 @@ function classifyDirectionalDrawnStroke(stroke){
  if(stroke.initialDirection==='left')return original===3?3:null;
  return original; // other six orientations are still free / legacy
 }
+// All 2D strokes are projected onto the orthogonal (0/90) and
+// 45-degree diagonal grid. Geometry is shared by the preview and release.
+function drawnCardinalOrDiagonal(a,b,heading=null){
+ const dx=(b.x-a.x)*w,dy=(b.y-a.y)*h;
+ const direction=heading || (function(){
+  const sector=Math.round(Math.atan2(-dy,dx)/(Math.PI/4));
+  return DRAWN_DIRECTIONS[(sector+8)%8];
+ })();
+ if(direction==='right'||direction==='left')
+  return {...b,x:b.x,y:a.y};
+ if(direction==='up'||direction==='down')
+  return {...b,x:a.x,y:b.y};
+ const sx=direction.includes('right')?1:-1,sy=direction.includes('up')?-1:1;
+ const extent=(Math.abs(dx)+Math.abs(dy))/2;
+ return {...b,x:a.x+sx*extent/w,y:a.y+sy*extent/h};
+}
+function drawnCanonicalRightAngle(points,vertex=null){
+ const a=points[0],b=points.at(-1),raw=vertex||drawnCorner(points)?.corner||points[Math.floor(points.length/2)];
+ const horizontal=Math.abs((raw.x-a.x)*w)>=Math.abs((raw.y-a.y)*h);
+ const corner=horizontal?{...raw,x:raw.x,y:a.y}:{...raw,x:a.x,y:raw.y};
+ const end=horizontal?{...b,x:corner.x,y:b.y}:{...b,x:b.x,y:corner.y};
+ return [{...a},corner,end];
+}
+function drawnCanonicalChevron(points,vertex=null){
+ const a=points[0],b=points.at(-1),peak=vertex||drawnChevron(points)||points.reduce((best,p)=>p.y<best.y?p:best,points[0]);
+ const dx=(peak.x-a.x)*w,dy=(peak.y-a.y)*h;
+ const sign=dx>=0?1:-1;
+ const leg1=Math.max(0,(Math.abs(dx)+Math.max(0,-dy))/2);
+ const apex={...peak,x:a.x+sign*leg1/w,y:a.y-leg1/h};
+ const dx2=(b.x-peak.x)*w,dy2=(b.y-peak.y)*h;
+ const leg2=Math.max(0,(Math.abs(dx2)+Math.max(0,dy2))/2);
+ return [{...a},apex,{...b,x:apex.x+sign*leg2/w,y:apex.y+leg2/h}];
+}
 function drawnProvisionalFold(stroke){
  const points=stroke.points;
- if(points.length<3||drawnStrokeLength(points)<DRAWN_PREVIEW_START)return null;
+ if(points.length<2||drawnStrokeLength(points)<DRAWN_PREVIEW_START)return null;
  const first=points[0],last=points.at(-1),dx=(last.x-first.x)*w,dy=(last.y-first.y)*h,
    chord=Math.hypot(dx,dy);
  if(chord<DRAWN_PREVIEW_START*.60)return null;
@@ -1064,40 +1097,52 @@ function drawnProvisionalFold(stroke){
   if(offset>farthest){farthest=offset;turn=i;}
  }
  const canRemainStraight=farthest<=Math.max(11,chord*.12);
- let shape;
+ const heading=stroke.initialDirection;
+ const diagonal=heading?.includes('-');
+ let shape,type;
  if(stroke.previewCorner){
-  const corner=stroke.previewCorner;
-  shape=[{...first},{...corner},{...last}];
+  type=stroke.previewType||3;
+  shape=type===5?drawnCanonicalChevron(points,stroke.previewCorner):drawnCanonicalRightAngle(points,stroke.previewCorner);
  }else if(canRemainStraight){
-  // An uncommitted first stroke can be either a straight lamp or the first side
-  // of a V/angle. Keep it as a neutral, geometry-following fold.
-  let tip={...last};
-  if(Math.abs(dx)>Math.abs(dy)*1.6)tip.y=first.y;
-  else if(Math.abs(dy)>Math.abs(dx)*1.6)tip.x=first.x;
-  shape=[{...first},tip,{...tip}];
+  const tip=drawnCardinalOrDiagonal(first,last,heading);
+  // A single arm remains visible instead of suddenly revealing a complete
+  // V or angle. The unfinished shape has exactly the same snapped direction.
+  type=diagonal?5:heading==='up'||heading==='down'?0:heading==='left'||heading==='right'?1:
+    Math.abs(dx)>=Math.abs(dy)?1:0;
+  shape=[{...first},tip];
  }else{
   if(turn<=0||turn>=points.length-1)return null;
-  const corner=points[turn],la=Math.hypot((corner.x-first.x)*w,(corner.y-first.y)*h),
+  let corner=points[turn];
+  if(diagonal){
+   let highest=1;
+   for(let i=1;i<points.length-1;i++)if(points[i].y<points[highest].y)highest=i;
+   corner=points[highest];
+  }
+  const la=Math.hypot((corner.x-first.x)*w,(corner.y-first.y)*h),
     lb=Math.hypot((last.x-corner.x)*w,(last.y-corner.y)*h);
   if(la<DRAWN_PREVIEW_START||lb<DRAWN_PREVIEW_MIN_LEG)return null;
   let deviation=0;
+  const rawA=first,rawB=corner,rawC=last;
   for(let i=0;i<points.length;i++){
-   const a=i<=turn?first:corner,b=i<=turn?corner:last,
+   const a=i<=turn?rawA:rawB,b=i<=turn?rawB:rawC,
      ux=(b.x-a.x)*w,uy=(b.y-a.y)*h,d=Math.hypot(ux,uy);
    if(d<1)return null;
    const px=(points[i].x-a.x)*w,py=(points[i].y-a.y)*h;
    deviation=Math.max(deviation,Math.abs(px*uy-py*ux)/d);
   }
   if(deviation>Math.max(14,Math.min(la,lb)*.19))return null;
+  type=diagonal?5:3;
   stroke.previewCorner={...corner};
-  shape=[{...first},{...corner},{...last}];
+  stroke.previewType=type;
+  shape=type===5?drawnCanonicalChevron(points,corner):drawnCanonicalRightAngle(points,corner);
  }
- if(shape.length!==3)return null;
+ if(shape.length<2)return null;
  if(stroke.previewAt===undefined)stroke.previewAt=drawnLights.time;
  const appear=experimentEase(0,.27,drawnLights.time-stroke.previewAt);
- return {id:3,pending:true,points:shape,level:.24*appear,
+ return {id:type,pending:true,points:shape,level:.24*appear,
    displayLevel:.24*appear,lastLevel:.24,metrics:null};
 }
+
 const drawnLook={duoEdges:false,showSphere:false,shadowStrength:1.65,edgeWidth:2,verticalRectangle:true,horizontalRectangle:true,circle:true,circleThickness:.5,angle:true,angleThickness:.5,spot:true,spotRadius:2.5,chevron:true,chevronThickness:1.5,edgeSoftness:2,vapor:false,rain:false,nightCanvas:false,slitLight:true,spill:134,spillStrength:1.5,thickness:.5,horizontalThickness:.5,rainDensity:200,rainSpeed:46,rainHeight:260};
 try{const saved=JSON.parse(localStorage.getItem('deck-drawn-look-v2'));for(const k of ['duoEdges','showSphere','verticalRectangle','horizontalRectangle','vapor','rain','nightCanvas','slitLight','circle','angle','spot','chevron'])if(typeof saved?.[k]==='boolean')drawnLook[k]=saved[k];for(const [k,a,b] of [['shadowStrength',0,3],['edgeWidth',.5,8],['thickness',.5,64],['horizontalThickness',.5,64],['circleThickness',.5,64],['angleThickness',.5,64],['spotRadius',.5,12],['chevronThickness',.5,64],['edgeSoftness',2,24],['spill',8,180],['spillStrength',0,1.5],['rainDensity',200,4000],['rainSpeed',8,120],['rainHeight',60,500]])if(Number.isFinite(saved?.[k]))drawnLook[k]=clamp(saved[k],a,b);}catch(_){}
 function saveDrawnLook(){try{localStorage.setItem('deck-drawn-look-v2',JSON.stringify(drawnLook));}catch(_){};}
@@ -1244,7 +1289,7 @@ function drawPointLamp(lamp){
 function drawCircleLamp(lamp){if(!drawnLook.circle||lamp.displayLevel<.002)return;const m=drawnMetrics(lamp),cx=(m.minX+m.maxX)/2,cy=(m.minY+m.maxY)/2,r=(m.maxX-m.minX+m.maxY-m.minY)/4,spread=drawnLook.spill,ready=drawnReveal(lamp,1),level=lamp.displayLevel*ready*.90;if(level<.001)return;ctx.save();
  if(drawnLook.slitLight){const glow=ctx.createRadialGradient(cx,cy,r,cx,cy,r+spread);glow.addColorStop(0,'rgba(248,249,255,.46)');glow.addColorStop(.2,'rgba(248,249,255,.26)');glow.addColorStop(.55,'rgba(248,249,255,.06)');glow.addColorStop(1,'rgba(248,249,255,0)');ctx.globalAlpha=Math.min(1,level*drawnLook.spillStrength);ctx.fillStyle=glow;ctx.beginPath();ctx.arc(cx,cy,r+spread,0,Math.PI*2);ctx.arc(cx,cy,r,0,Math.PI*2,true);ctx.fill('evenodd');}if(drawnLightingOnly){ctx.restore();return;}
  ctx.globalAlpha=level;ctx.strokeStyle='rgb(247,247,243)';ctx.lineWidth=drawnLook.circleThickness;ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);ctx.stroke();ctx.restore();}
-function drawAngleLamp(lamp){if(!(lamp.id===5?drawnLook.chevron:drawnLook.angle)||lamp.displayLevel<.002)return;const [a,c,b]=lamp.points.map(p=>({x:p.x*w,y:p.y*h})),la=Math.hypot(a.x-c.x,a.y-c.y),lb=Math.hypot(b.x-c.x,b.y-c.y),r=Math.min(la,lb),f=drawnLook.edgeSoftness,level=lamp.displayLevel*.90;if(r<1)return;ctx.save();ctx.translate(c.x,c.y);ctx.transform((a.x-c.x)/la,(a.y-c.y)/la,(b.x-c.x)/lb,(b.y-c.y)/lb,0,0);
+function drawAngleLamp(lamp){if(lamp.pending&&lamp.points.length<3)return;if(!(lamp.id===5?drawnLook.chevron:drawnLook.angle)||lamp.displayLevel<.002)return;const [a,c,b]=lamp.points.map(p=>({x:p.x*w,y:p.y*h})),la=Math.hypot(a.x-c.x,a.y-c.y),lb=Math.hypot(b.x-c.x,b.y-c.y),r=Math.min(la,lb),f=drawnLook.edgeSoftness,level=lamp.displayLevel*.90;if(r<1)return;ctx.save();ctx.translate(c.x,c.y);ctx.transform((a.x-c.x)/la,(a.y-c.y)/la,(b.x-c.x)/lb,(b.y-c.y)/lb,0,0);
  if(drawnLook.slitLight){const cache=drawAngleLamp.cache||(drawAngleLamp.cache=[]),draft=drawnLights.draft===lamp,key=Math.round(r/8)*8+':'+f;let field=cache[lamp.id];if(!field||field.key!==key){const surface=document.createElement('canvas'),scale=2,extent=r+f*2;surface.width=surface.height=Math.ceil(extent*scale);const context=surface.getContext('2d'),image=context.createImageData(surface.width,surface.height),smooth=v=>{const t=clamp((v+f)/(2*f),0,1);return t*t*(3-2*t);};for(let y=0;y<surface.height;y++)for(let x=0;x<surface.width;x++){const u=x/scale-f,v=y/scale-f,dist=Math.hypot(u,v)/r,radial=Math.max(0,1-dist),alpha=.55*Math.pow(radial,1.7)*smooth(u)*smooth(v),k=(y*surface.width+x)*4;image.data[k]=248;image.data[k+1]=249;image.data[k+2]=255;image.data[k+3]=Math.round(255*alpha+(alpha>.001?(((Math.imul(x+1,374761393)^Math.imul(y+1,668265263))>>>0)%1024/1023-.5):0));}context.putImageData(image,0,0);field=cache[lamp.id]={key,surface,extent};}ctx.globalAlpha=Math.min(1,level*drawnLook.spillStrength);ctx.drawImage(field.surface,-f,-f,field.extent,field.extent);}if(drawnLightingOnly){ctx.restore();return;}
  ctx.globalAlpha=level;ctx.strokeStyle='rgb(247,247,243)';ctx.lineWidth=lamp.id===5?drawnLook.chevronThickness:drawnLook.angleThickness;ctx.lineJoin='miter';ctx.lineCap='butt';ctx.beginPath();ctx.moveTo(la,0);ctx.lineTo(0,0);ctx.lineTo(0,lb);ctx.stroke();ctx.restore();}
 function drawSpotLamp(lamp){if(!drawnLook.spot||lamp.displayLevel<.002)return;const p=lamp.points[0],x=p.x*w,y=p.y*h,r=drawnLook.spotRadius*3,extent=r+drawnLook.spill*.7,level=lamp.displayLevel*.55;ctx.save();if(drawnLook.slitLight){const glow=ctx.createRadialGradient(x,y,r,x,y,extent);glow.addColorStop(0,'rgba(248,249,255,.55)');glow.addColorStop(.18,'rgba(248,249,255,.23)');glow.addColorStop(.55,'rgba(248,249,255,.035)');glow.addColorStop(1,'rgba(248,249,255,0)');ctx.globalAlpha=Math.min(1,level*drawnLook.spillStrength);ctx.fillStyle=glow;ctx.beginPath();ctx.arc(x,y,extent,0,Math.PI*2);ctx.fill();}if(drawnLightingOnly){ctx.restore();return;}ctx.globalAlpha=level;ctx.fillStyle='rgb(247,247,243)';ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();ctx.restore();}
