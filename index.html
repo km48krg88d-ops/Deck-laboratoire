@@ -962,6 +962,7 @@ const DRAWN_GROUP_ARCS=false;
 // Silent decision zone of approximately 2 cm. Gestures have no lamp identity
 // until pointer release; before release, only a low, neutral material fold is previewed.
 const DRAWN_DECISION_DISTANCE=76;
+const DRAWN_PREVIEW_START=24; // the neutral fold may emerge before we can identify a lamp
 const DRAWN_PREVIEW_MIN_LEG=14;
 // Independent drawn commands; group arcs are retained but paused. Coordinates belong to the drawing, never to the grid.
 const drawnLights={enabled:true,time:0,lamps:Array(9).fill(null),selected:null,points:new Map(),stroke:null,draft:null,pinch:null,multi:false,lastTap:null,held:null,retiring:[],groups:{upper:false,lower:false},holdAdjust:null,groupGesture:null};
@@ -1001,7 +1002,13 @@ function makeDrawnLamp(id,points,level=.72){
   shape=points.map(p=>({...p,[axis]:origin}));
  }
  const lamp={id,points:shape,level,displayLevel:level,lastLevel:level||.72,metrics:null};
- fitDrawnSymbol(lamp,null,true);
+ if(id===0||id===1){
+  // Physical length is the user's drawing: only intensity is inferred.
+  // Never zoom/recenter the geometry at the instant a stroke is committed.
+  const extent=Math.abs((id===0?shape.at(-1).y-shape[0].y:shape.at(-1).x-shape[0].x)*(id===0?h:w));
+  lamp.level=clamp(extent/(w*.5),.1,1);
+  lamp.lastLevel=lamp.level;
+ }else fitDrawnSymbol(lamp,null,true);
  lamp.displayLevel=lamp.level;
  return lamp;
 }
@@ -1014,10 +1021,10 @@ function drawnStrokeLength(points){
 }
 function drawnProvisionalFold(stroke){
  const points=stroke.points;
- if(points.length<3||drawnStrokeLength(points)<DRAWN_DECISION_DISTANCE)return null;
+ if(points.length<3||drawnStrokeLength(points)<DRAWN_PREVIEW_START)return null;
  const first=points[0],last=points.at(-1),dx=(last.x-first.x)*w,dy=(last.y-first.y)*h,
    chord=Math.hypot(dx,dy);
- if(chord<DRAWN_DECISION_DISTANCE*.45)return null;
+ if(chord<DRAWN_PREVIEW_START*.60)return null;
  let farthest=0,turn=0;
  for(let i=1;i<points.length-1;i++){
   const p=points[i],offset=Math.abs(((p.x-first.x)*w)*dy-((p.y-first.y)*h)*dx)/chord;
@@ -1039,7 +1046,7 @@ function drawnProvisionalFold(stroke){
   if(turn<=0||turn>=points.length-1)return null;
   const corner=points[turn],la=Math.hypot((corner.x-first.x)*w,(corner.y-first.y)*h),
     lb=Math.hypot((last.x-corner.x)*w,(last.y-corner.y)*h);
-  if(la<DRAWN_DECISION_DISTANCE*.38||lb<DRAWN_PREVIEW_MIN_LEG)return null;
+  if(la<DRAWN_PREVIEW_START||lb<DRAWN_PREVIEW_MIN_LEG)return null;
   let deviation=0;
   for(let i=0;i<points.length;i++){
    const a=i<=turn?first:corner,b=i<=turn?corner:last,
