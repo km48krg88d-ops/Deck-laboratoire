@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172b42">
+<title>DECK · Préparation DIRIGERA</title>
+<style>
+:root{color-scheme:dark;--bg:#0e1e30;--panel:#172c42;--edge:#49617b;--fg:#e6edf6;--muted:#a9bdd0;--accent:#f1ca9f}
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;background:radial-gradient(ellipse at 70% 4%,#315879 0,transparent 58%),var(--bg);color:var(--fg);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif}
+main{width:min(980px,100%);margin:0 auto;padding:24px 18px 70px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+a{color:var(--accent)}
+h1{font-size:clamp(23px,5vw,36px);line-height:1.12;letter-spacing:-.03em;margin:28px 0 8px}
+h2{font-size:17px;margin:0 0 10px}
+p{margin:0 0 15px}
+.meta{font-size:11px;letter-spacing:.15em;font-weight:650;color:#d0dfec}
+.sub,.hint{color:var(--muted)}
+.sub{max-width:680px}
+.pill{display:inline-flex;gap:7px;align-items:center;border:1px solid #e8c99a80;padding:7px 10px;border-radius:20px;font-size:12px;color:#ffe0b9;background:#d6a86a20}
+.pill:before{content:"";width:6px;height:6px;border-radius:50%;background:#ffcb84}
+section{margin-top:24px}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin:15px 0}
+button{color:var(--fg);background:#294663;border:1px solid #6d849b;border-radius:10px;padding:10px 13px;font:inherit;cursor:pointer;min-height:40px}
+button:active{transform:translateY(1px)}
+button:hover{border-color:var(--accent)}
+button.primary{color:#1b2937;background:#f0d1ae;border-color:#f0d1ae}
+button[aria-pressed=true]{color:#1b2937;background:#f0d1ae;border-color:#f0d1ae}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+.device{background:#10263bba;border:1px solid #63809b80;border-radius:15px;padding:14px;min-width:0}
+.device[data-on=true]{background:#293e51;border-color:#f0d1aeaa}
+.devicehead{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:42px}
+.name{font-weight:650;font-size:13px}.num{font-size:10px;color:var(--muted);letter-spacing:.08em}
+.value{font-size:12px;color:var(--muted)}
+.slider{display:flex;gap:12px;align-items:center;margin-top:12px}
+input[type=range]{width:100%;accent-color:var(--accent);touch-action:pan-x}
+.slider output{width:43px;flex:none;text-align:right;font-variant-numeric:tabular-nums}
+.amp{border:1px solid #e8c99a80;background:#453f3a5e;border-radius:15px;padding:15px;display:flex;justify-content:space-between;gap:12px;align-items:center}
+.note{border-top:1px solid #4d6680;padding-top:16px;margin-top:22px;font-size:12px;color:var(--muted)}
+#feedback{min-height:21px;color:#ffd9ac;font-size:12px}
+details{margin-top:18px;border:1px solid #607c9680;border-radius:12px;padding:12px 14px}
+summary{cursor:pointer;font-weight:650}
+code{font-size:12px;color:#f5cea4}
+@media(max-width:570px){main{padding:18px 12px 60px}.grid{grid-template-columns:1fr}.top{align-items:flex-start}}
+</style>
+</head>
+<body>
+<main>
+<header class="top">
+<div class="meta">DECK / DOMOTIQUE · LABORATOIRE</div>
+<a href="./e90-comparaison-2d-3d.html?v=8">Retour aux études DECK</a>
+</header>
+<h1>Préparer DIRIGERA<br>sans attendre le hub.</h1>
+<p class="sub">Un banc d'essai indépendant de la membrane. Les mêmes ordres ON/OFF et intensité seront ensuite transmis aux appareils IKEA, sans modifier nos symboles ni nos gestes.</p>
+<div class="pill" id="mode">Simulation uniquement · aucun appareil réel n'est commandé</div>
+<section>
+<h2>Les neuf emplacements lumineux</h2>
+<p class="hint">Les noms sont provisoires pour le raccordement. Les variations sont simulées, sans présumer de la compatibilité des futures ampoules ou prises.</p>
+<div class="toolbar">
+<button type="button" class="primary" id="allOn">Allumer les lampes</button>
+<button type="button" id="allOff">Éteindre les lampes</button>
+<button type="button" id="reset">Réinitialiser la simulation</button>
+</div>
+<div class="grid" id="lights" aria-label="Commandes de lampes simulées"></div>
+</section>
+<section>
+<h2>Alimentation de la musique</h2>
+<div class="amp">
+<div>
+<div class="name">Prise de l'amplificateur</div>
+<div class="value" id="ampState">Éteint</div>
+</div>
+<button type="button" id="ampButton" aria-pressed="false">Allumer</button>
+</div>
+<p class="hint" style="margin-top:11px">Cette commande ne pilote pas Apple Music : elle simule uniquement une prise IKEA qui mettrait l'amplificateur sous tension.</p>
+</section>
+<section>
+<div id="feedback" role="status" aria-live="polite"></div>
+<details>
+<summary>Comment se fera le raccordement au véritable hub ?</summary>
+<p class="hint" style="margin-top:10px">1. Dans IKEA Home smart, associer les équipements à DIRIGERA. 2. Sur l'iMac, installer et configurer une passerelle compatible (la solution sera choisie après les essais réels). 3. Faire correspondre chaque emplacement DECK à un équipement connu de la passerelle. 4. Remplacer le simulateur par les commandes locales. Les jetons et identifiants privés resteront sur l'iMac, jamais sur GitHub Pages.</p>
+<p class="hint">Le module <code>deck-ikea-adapter.js</code> sépare déjà ces deux modes. La commande réelle est volontairement désactivée sur cette page.</p>
+</details>
+<p class="note">Les essais sont mémorisés dans ce navigateur seulement. Cette page ne modifie pas les prototypes E90, les animations, les paramètres de membrane ni les gestes existants. La neuvième lampe demeure une place réservée, sans imposer de symbole.</p>
+</section>
+</main>
+<script src="./deck-ikea-adapter.js?v=1"></script>
+<script>
+(async function(){
+"use strict";
+const api=window.DeckIkea;
+const driver=api.simulator();
+const lights=api.devices.filter(d=>d.type==="light");
+const byId=id=>document.getElementById(id);
+let state=await driver.state();
+let busy=false;
+function button(d){return '<button type="button" data-toggle="'+d.id+'" aria-pressed="'+state[d.id].on+'">'+(state[d.id].on?'Éteindre':'Allumer')+'</button>'}
+function render(){
+  byId("lights").innerHTML=lights.map((d,i)=>'<div class="device" data-on="'+state[d.id].on+'"><div class="devicehead"><div><div class="num">LUMIÈRE '+String(i+1).padStart(2,"0")+'</div><div class="name">'+d.name+'</div></div>'+button(d)+'</div><div class="slider"><input type="range" min="1" max="100" step="1" data-brightness="'+d.id+'" value="'+state[d.id].brightness+'" aria-label="Intensité simulée — '+d.name+'"><output>'+state[d.id].brightness+' %</output></div></div>').join("");
+  byId("ampState").textContent=state["audio-power"].on?"Allumé":"Éteint";
+  byId("ampButton").textContent=state["audio-power"].on?"Éteindre":"Allumer";
+  byId("ampButton").setAttribute("aria-pressed",String(state["audio-power"].on));
+}
+async function set(command){if(busy)return;busy=true;try{state=await driver.command(command);render();byId("feedback").textContent="Simulation enregistrée · aucun ordre envoyé à DIRIGERA."}catch(err){byId("feedback").textContent="Erreur : "+err.message}finally{busy=false}}
+byId("lights").addEventListener("click",event=>{const target=event.target.closest("[data-toggle]");if(!target)return;const id=target.dataset.toggle;set({id,on:!state[id].on})});
+byId("lights").addEventListener("input",event=>{const input=event.target.closest("[data-brightness]");if(input){input.nextElementSibling.textContent=input.value+" %"}});
+byId("lights").addEventListener("change",event=>{const input=event.target.closest("[data-brightness]");if(input)set({id:input.dataset.brightness,brightness:Number(input.value)})});
+byId("ampButton").addEventListener("click",()=>set({id:"audio-power",on:!state["audio-power"].on}));
+async function group(on){if(busy)return;busy=true;try{for(const d of lights)state=await driver.command({id:d.id,on});render();byId("feedback").textContent="Groupe simulé · aucune lampe réelle commandée."}catch(err){byId("feedback").textContent="Erreur : "+err.message}finally{busy=false}}
+byId("allOn").addEventListener("click",()=>group(true));
+byId("allOff").addEventListener("click",()=>group(false));
+byId("reset").addEventListener("click",async()=>{if(busy)return;busy=true;try{for(const d of api.devices)state=await driver.command({id:d.id,on:false,...(d.type==="light"?{brightness:80}:{})});render();byId("feedback").textContent="Simulation réinitialisée."}finally{busy=false}});
+render();
+})();
+</script>
+</body>
+</html>
