@@ -118,20 +118,28 @@ function initWebGL(){
   'float dark=max(0.0,-direction);',
   'float bgLum=dot(uBackground,vec3(0.2126,0.7152,0.0722));',
   'float onLight=smoothstep(0.22,0.82,bgLum);',
-  // On a pale canvas cast a cooler, darker shadow; on a blue night canvas
-  // the two sides are faint light tints. No white/grey filled plateau.
+  // Bis 3D: retain the validated step-2 surface profile and its low
+  // 0.35 opacity ceiling. Only neutralize the blue shadow and add a separate,
+  // extremely soft, direction-independent luminous halo beyond the rim.
+  // Never raise the dark-side opacity: that made the diagonal cut visible.
   'vec3 warm=mix(vec3(0.88,0.68,0.60),vec3(0.91,0.70,0.55),onLight);',
-  'vec3 cool=mix(vec3(0.26,0.42,0.63),vec3(0.22,0.34,0.49),onLight);',
+  'vec3 cool=mix(vec3(0.94,0.93,0.90),vec3(0.96,0.92,0.85),onLight);',
   'float side=lit+dark;',
-  'vec3 tint=mix(cool,warm,lit/(side+0.0001));',
+  'vec3 surfaceTint=mix(cool,warm,lit/(side+0.0001));',
   'float slopeMask=smoothstep(0.025,0.34,slope);',
-  // Fade the surface progressively, never emphasize the junction by an
-  // explicitly coloured ring. The actual vertex normal preserves the join.
   'float outer=1.0-smoothstep(1.02,1.53,vRadius);',
   'float energy=(0.24*lit+0.29*dark);',
   'float opacity=mix(1.0,0.58,uBlend);',
-  'float alpha=slopeMask*outer*energy*opacity*uOpacity;',
-  'gl_FragColor=vec4(tint,clamp(alpha,0.0,0.35));',
+  'float surfaceAlpha=clamp(slopeMask*outer*energy*opacity*uOpacity,0.0,0.35);',
+  // A halo with no angular dependence: it extends outside the profile
+  // without painting a disk or modifying any vertex / central geometry.
+  'float haloNear=smoothstep(0.65,0.86,vRadius);',
+  'float haloFar=1.0-smoothstep(0.87,1.54,vRadius);',
+  'float haloAlpha=0.16*haloNear*haloFar*uOpacity;',
+  'vec3 haloTint=mix(vec3(0.99,0.99,0.97),vec3(1.0,0.97,0.91),onLight);',
+  'float alpha=surfaceAlpha+haloAlpha*(1.0-surfaceAlpha);',
+  'vec3 tint=mix(surfaceTint,haloTint,haloAlpha/(surfaceAlpha+haloAlpha+0.0001));',
+  'gl_FragColor=vec4(tint,clamp(alpha,0.0,0.42));',
   '}'].join('\n');
   const program=gl.createProgram();
   gl.attachShader(program,compile(gl,gl.VERTEX_SHADER,vertex));
