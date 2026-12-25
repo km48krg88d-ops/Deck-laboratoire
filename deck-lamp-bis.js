@@ -11,11 +11,10 @@ const show=document.getElementById('deckBisShow');
 const heightInput=document.getElementById('deckBisHeight');
 const resistanceInput=document.getElementById('deckBisResistance');
 const blendInput=document.getElementById('deckBisBlend');
-const strengthInput=document.getElementById('deckBisStrength');
 const status=document.getElementById('deckBisStatus');
-if(!host||!canvas||!bar||!toggle||!show||!heightInput||!resistanceInput||!blendInput||!strengthInput){return;}
+if(!host||!canvas||!bar||!toggle||!show||!heightInput||!resistanceInput||!blendInput){return;}
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-const state={enabled:false,available:false,height:180,resistance:100,blend:70,strength:150,dirty:true,gl:null,error:''};
+const state={enabled:false,available:false,height:180,resistance:100,blend:70,dirty:true,gl:null,error:''};
 const GREEN=[[.768,.6728],[.777,.6701],[.784,.6665],[.792,.6620],[.799,.6569],[.805,.6510],[.811,.6444],[.816,.6373],[.820,.6297],[.824,.6217],[.826,.6133],[.828,.6048],[.829,.5961]];
 const RED=[[.829,.5961],[.834,.5183],[.849,.4418],[.874,.3680],[.909,.2980],[.952,.2332],[1.003,.1746],[1.062,.1232],[1.127,.0799],[1.197,.0454],[1.271,.0203],[1.347,.0051],[1.425,0]];
 const STORAGE='deck-lamp-disc-bis3d-v1';
@@ -24,26 +23,24 @@ try{
  if(saved&&typeof saved==='object'){
   if(typeof saved.enabled==='boolean')state.enabled=saved.enabled;
   // v2 promotes the requested 180 / 100 once, then keeps later user edits.
-  if(saved.version===2||saved.version===3){
+  if(saved.version===2){
    if(Number.isFinite(saved.height))state.height=clamp(saved.height,0,180);
    if(Number.isFinite(saved.resistance))state.resistance=clamp(saved.resistance,0,100);
    if(Number.isFinite(saved.blend))state.blend=clamp(saved.blend,0,100);
-   if(saved.version===3&&Number.isFinite(saved.strength))state.strength=clamp(saved.strength,40,200);
   }
  }
 }catch(_){}
 function save(){
- try{localStorage.setItem(STORAGE,JSON.stringify({version:3,enabled:state.enabled,height:state.height,resistance:state.resistance,blend:state.blend,strength:state.strength}));}catch(_){}
+ try{localStorage.setItem(STORAGE,JSON.stringify({version:2,enabled:state.enabled,height:state.height,resistance:state.resistance,blend:state.blend}));}catch(_){}
 }
 function sync(){
  toggle.textContent=state.enabled?'Lampe · Bis 3D':'Lampe · originale';
  toggle.setAttribute('aria-pressed',String(state.enabled));
- heightInput.value=String(state.height);resistanceInput.value=String(state.resistance);blendInput.value=String(state.blend);strengthInput.value=String(state.strength);
+ heightInput.value=String(state.height);resistanceInput.value=String(state.resistance);blendInput.value=String(state.blend);
  document.getElementById('deckBisHeightValue').textContent=state.height+' %';
  document.getElementById('deckBisResistanceValue').textContent=state.resistance+' %';
  document.getElementById('deckBisBlendValue').textContent=state.blend+' %';
- document.getElementById('deckBisStrengthValue').textContent=state.strength+' %';
- status.textContent=state.error?'WebGL : '+state.error:state.enabled?'Bis 3D · relief lumineux renforcé · vue en plan':'Lampe originale conservée';
+ status.textContent=state.error?'WebGL : '+state.error:state.enabled?'Bis 3D · courbe lissée · vue en plan':'Lampe originale conservée';
  status.style.color=state.error?'#ffb1ad':'#a7bfd6';
  bar.hidden=!host.drawnLights.enabled;
 }
@@ -112,31 +109,29 @@ function initWebGL(){
   'varying float vRadius;',
   'uniform float uOpacity;',
   'uniform float uBlend;',
-  'uniform float uStrength;',
   'uniform vec3 uBackground;',
   'void main(){',
   'vec3 n=normalize(vNormal);',
   'float slope=length(n.xy);',
   'float direction=dot(n.xy,normalize(vec2(-0.74,-0.67)));',
-  // Preserve the original material relief: illumination is zero on the
-  // terminator (direction=0), so there can never be a visible hard split.
-  // Brightness scales the surface shading rather than filling either half.
   'float lit=max(0.0,direction);',
   'float dark=max(0.0,-direction);',
   'float bgLum=dot(uBackground,vec3(0.2126,0.7152,0.0722));',
   'float onLight=smoothstep(0.22,0.82,bgLum);',
-  'vec3 warm=mix(vec3(0.98,0.87,0.80),vec3(0.99,0.79,0.64),onLight);',
-  'vec3 cool=mix(vec3(0.34,0.49,0.67),vec3(0.21,0.32,0.44),onLight);',
-  // At direction=0 both lit and dark fade to zero. The smooth chromatic
-  // blend and vanishing alpha eliminate the diagonal wedge independently.
-  'float chroma=smoothstep(-0.45,0.45,direction);',
-  'vec3 tint=mix(cool,warm,chroma);',
-  'float slopeMask=smoothstep(0.016,0.24,slope);',
+  // On a pale canvas cast a cooler, darker shadow; on a blue night canvas
+  // the two sides are faint light tints. No white/grey filled plateau.
+  'vec3 warm=mix(vec3(0.88,0.68,0.60),vec3(0.91,0.70,0.55),onLight);',
+  'vec3 cool=mix(vec3(0.26,0.42,0.63),vec3(0.22,0.34,0.49),onLight);',
+  'float side=lit+dark;',
+  'vec3 tint=mix(cool,warm,lit/(side+0.0001));',
+  'float slopeMask=smoothstep(0.025,0.34,slope);',
+  // Fade the surface progressively, never emphasize the junction by an
+  // explicitly coloured ring. The actual vertex normal preserves the join.
   'float outer=1.0-smoothstep(1.02,1.53,vRadius);',
-  'float energy=0.82*lit+0.93*dark;',
-  'float soften=mix(1.0,0.78,uBlend);',
-  'float alpha=slopeMask*outer*energy*soften*uOpacity*uStrength;',
-  'gl_FragColor=vec4(tint,clamp(alpha,0.0,0.84));',
+  'float energy=(0.24*lit+0.29*dark);',
+  'float opacity=mix(1.0,0.58,uBlend);',
+  'float alpha=slopeMask*outer*energy*opacity*uOpacity;',
+  'gl_FragColor=vec4(tint,clamp(alpha,0.0,0.35));',
   '}'].join('\n');
   const program=gl.createProgram();
   gl.attachShader(program,compile(gl,gl.VERTEX_SHADER,vertex));
@@ -156,7 +151,7 @@ function initWebGL(){
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
   Object.assign(state,{gl,program,available:true,error:'',dirty:true,rows,cols,positions,normals,radii,indices,buffers,
    attrib:{position:gl.getAttribLocation(program,'aPosition'),normal:gl.getAttribLocation(program,'aNormal'),radius:gl.getAttribLocation(program,'aRadius')},
-   uniform:{centre:gl.getUniformLocation(program,'uCentre'),viewport:gl.getUniformLocation(program,'uViewport'),scale:gl.getUniformLocation(program,'uScale'),opacity:gl.getUniformLocation(program,'uOpacity'),blend:gl.getUniformLocation(program,'uBlend'),strength:gl.getUniformLocation(program,'uStrength'),background:gl.getUniformLocation(program,'uBackground')}});
+   uniform:{centre:gl.getUniformLocation(program,'uCentre'),viewport:gl.getUniformLocation(program,'uViewport'),scale:gl.getUniformLocation(program,'uScale'),opacity:gl.getUniformLocation(program,'uOpacity'),blend:gl.getUniformLocation(program,'uBlend'),background:gl.getUniformLocation(program,'uBackground')}});
   gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();state.available=false;state.error='contexte perdu';canvas.style.display='none';sync();});
   sync();
@@ -220,9 +215,8 @@ function render(){
   gl.uniform2f(state.uniform.centre,p.x*w,p.y*h);
   gl.uniform2f(state.uniform.viewport,w,h);
   gl.uniform1f(state.uniform.scale,target*(.18+.82*expand)/.829);
-  gl.uniform1f(state.uniform.opacity,clamp(Math.pow(lamp.displayLevel,.78)*1.10,0,1));
+  gl.uniform1f(state.uniform.opacity,clamp(lamp.displayLevel*1.6,0,1));
   gl.uniform1f(state.uniform.blend,state.blend/100);
-  gl.uniform1f(state.uniform.strength,state.strength/100);
   // Read one pixel at the button centre at most twice a second. The rest of
   // the theme's colour variation remains truly visible through transparency.
   const now=performance.now();
@@ -256,7 +250,7 @@ show.addEventListener('click',()=>{
  host.selectDrawnLight(6);host.saveDrawnLights();
  setEnabled(true);
 });
-for(const [field,input] of [['height',heightInput],['resistance',resistanceInput],['blend',blendInput],['strength',strengthInput]]){
+for(const [field,input] of [['height',heightInput],['resistance',resistanceInput],['blend',blendInput]]){
  input.addEventListener('input',()=>{
   state[field]=Number(input.value);if(field!=='blend')state.dirty=true;
   sync();save();render();
@@ -268,6 +262,6 @@ window.deckBisUpdateUI=sync;
 sync();
 // Do not allocate a WebGL context when the original variant is selected.
 // Migrate pre-max 150/50 stored settings exactly once; preserve opt-in state.
-try{const value=JSON.parse(localStorage.getItem(STORAGE));if(value?.version!==3)save();}catch(_){save();}
+try{const value=JSON.parse(localStorage.getItem(STORAGE));if(value?.version!==2)save();}catch(_){save();}
 if(state.enabled)initWebGL();
 })();
