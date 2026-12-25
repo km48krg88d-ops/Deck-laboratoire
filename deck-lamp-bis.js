@@ -124,17 +124,22 @@ function initWebGL(){
   'float onLight=smoothstep(0.22,0.82,bgLum);',
   // On a pale canvas cast a cooler, darker shadow; on a blue night canvas
   // the two sides are faint light tints. No white/grey filled plateau.
-  // Stronger contrast at the genuine sloping 3D surface. The flat centre
-  // remains transparent, and the skirt still vanishes gradually into DECK.
+  // E86 bis v7: continuous directional lighting. The previous binary
+  // lit/(lit+dark) switch produced a hard diagonal half-disc seam once
+  // the opacity was increased. A smooth angular midtone removes that cut.
+  // Keep the 3D profile, transparent flat centre and user brightness control.
   'vec3 warm=mix(vec3(0.99,0.88,0.80),vec3(0.99,0.79,0.63),onLight);',
-  'vec3 cool=mix(vec3(0.19,0.39,0.69),vec3(0.10,0.20,0.33),onLight);',
-  'float side=lit+dark;',
-  'vec3 tint=mix(cool,warm,lit/(side+0.0001));',
+  'vec3 cool=mix(vec3(0.26,0.43,0.64),vec3(0.19,0.30,0.43),onLight);',
+  'float facing=clamp(direction/max(0.0001,slope),-1.0,1.0);',
+  'float warmPart=smoothstep(-0.54,0.54,facing);',
+  'vec3 tint=mix(cool,warm,warmPart);',
   'float slopeMask=smoothstep(0.016,0.24,slope);',
   'float outer=1.0-smoothstep(1.02,1.53,vRadius);',
-  'float face=smoothstep(0.005,0.22,side);',
+  // Reduce saturation/opacity at the exact lighting-neutral direction.
+  // Angular transition is continuous even at facing=0: no crisp diagonal.
+  'float facingRelief=smoothstep(0.0,0.62,abs(facing));',
   'float soften=mix(1.0,0.88,uBlend);',
-  'float alpha=slopeMask*outer*(0.48+0.52*face)*soften*uOpacity*uStrength;',
+  'float alpha=slopeMask*outer*(0.20+0.80*facingRelief)*soften*uOpacity*uStrength;',
   'gl_FragColor=vec4(tint,clamp(alpha,0.0,0.94));',
   '}'].join('\n');
   const program=gl.createProgram();
