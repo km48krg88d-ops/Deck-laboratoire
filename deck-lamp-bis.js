@@ -118,29 +118,25 @@ function initWebGL(){
   'vec3 n=normalize(vNormal);',
   'float slope=length(n.xy);',
   'float direction=dot(n.xy,normalize(vec2(-0.74,-0.67)));',
+  // Preserve the original material relief: illumination is zero on the
+  // terminator (direction=0), so there can never be a visible hard split.
+  // Brightness scales the surface shading rather than filling either half.
   'float lit=max(0.0,direction);',
   'float dark=max(0.0,-direction);',
   'float bgLum=dot(uBackground,vec3(0.2126,0.7152,0.0722));',
   'float onLight=smoothstep(0.22,0.82,bgLum);',
-  // On a pale canvas cast a cooler, darker shadow; on a blue night canvas
-  // the two sides are faint light tints. No white/grey filled plateau.
-  // E86 bis v7: continuous directional lighting. The previous binary
-  // lit/(lit+dark) switch produced a hard diagonal half-disc seam once
-  // the opacity was increased. A smooth angular midtone removes that cut.
-  // Keep the 3D profile, transparent flat centre and user brightness control.
-  'vec3 warm=mix(vec3(0.99,0.88,0.80),vec3(0.99,0.79,0.63),onLight);',
-  'vec3 cool=mix(vec3(0.26,0.43,0.64),vec3(0.19,0.30,0.43),onLight);',
-  'float facing=clamp(direction/max(0.0001,slope),-1.0,1.0);',
-  'float warmPart=smoothstep(-0.54,0.54,facing);',
-  'vec3 tint=mix(cool,warm,warmPart);',
+  'vec3 warm=mix(vec3(0.98,0.87,0.80),vec3(0.99,0.79,0.64),onLight);',
+  'vec3 cool=mix(vec3(0.34,0.49,0.67),vec3(0.21,0.32,0.44),onLight);',
+  // At direction=0 both lit and dark fade to zero. The smooth chromatic
+  // blend and vanishing alpha eliminate the diagonal wedge independently.
+  'float chroma=smoothstep(-0.45,0.45,direction);',
+  'vec3 tint=mix(cool,warm,chroma);',
   'float slopeMask=smoothstep(0.016,0.24,slope);',
   'float outer=1.0-smoothstep(1.02,1.53,vRadius);',
-  // Reduce saturation/opacity at the exact lighting-neutral direction.
-  // Angular transition is continuous even at facing=0: no crisp diagonal.
-  'float facingRelief=smoothstep(0.0,0.62,abs(facing));',
-  'float soften=mix(1.0,0.88,uBlend);',
-  'float alpha=slopeMask*outer*(0.20+0.80*facingRelief)*soften*uOpacity*uStrength;',
-  'gl_FragColor=vec4(tint,clamp(alpha,0.0,0.94));',
+  'float energy=0.82*lit+0.93*dark;',
+  'float soften=mix(1.0,0.78,uBlend);',
+  'float alpha=slopeMask*outer*energy*soften*uOpacity*uStrength;',
+  'gl_FragColor=vec4(tint,clamp(alpha,0.0,0.84));',
   '}'].join('\n');
   const program=gl.createProgram();
   gl.attachShader(program,compile(gl,gl.VERTEX_SHADER,vertex));
